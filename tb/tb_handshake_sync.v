@@ -27,18 +27,18 @@ module tb_handshake_sync;
     //-------------------------------------------------------------------
     // Global test control
     //-------------------------------------------------------------------
-    parameter NUM_TRANSFERS  = 30;
-    parameter QUEUE_DEPTH    = 8;
-    parameter GLOBAL_TIMEOUT = 200000; // ns
+    parameter NUM_TRANSFERS  = 30;        //Each DUT instance is expected to perform 30 transfers.
+    parameter QUEUE_DEPTH    = 8;         //Defines the depth of each expected-data queue.
+    parameter GLOBAL_TIMEOUT = 200000; // Sets the maximum simulation duration.
  
-    reg global_rst_n;
+    reg global_rst_n;        //Declares the common active-low reset.
  
     // Shared bounded-random helper
-    function integer rand_range;
-        input integer max_val;
+    function integer rand_range;      //Defines a random-delay function.
+        input integer max_val;         //Accepts a maximum value and declares a temporary variable.
         integer r;
         begin
-            r = $random % (max_val + 1);
+         r = $random % (max_val + 1);       //Generates a bounded nonnegative random value.
             if (r < 0) r = -r;
             rand_range = r;
         end
@@ -47,7 +47,7 @@ module tb_handshake_sync;
     //=====================================================================
     // Global reset stimulus (drives all three instances identically)
     //=====================================================================
-    initial begin
+    initial begin   //Asserts reset initially, waits 83 ns and releases it.
         global_rst_n = 1'b0;
         #83;
         global_rst_n = 1'b1;
@@ -57,7 +57,7 @@ module tb_handshake_sync;
     // Global timeout watchdog
     //=====================================================================
     initial begin
-        #GLOBAL_TIMEOUT;
+        #GLOBAL_TIMEOUT;        //Waits for the timeout duration.
         $display("[FAIL] TIMEOUT: simulation did not complete in time");
         $display("=====================================================");
         $display(" RESULT: FAIL (TIMEOUT)");
@@ -95,26 +95,26 @@ module tb_handshake_sync;
         .dst_data  (dst_data_1)
     );
  
-    reg [W1-1:0] exp_q_1 [0:QUEUE_DEPTH-1];
+ reg [W1-1:0] exp_q_1 [0:QUEUE_DEPTH-1];     //Creates an expected-data queue containing eight entries.
     integer wr_ptr_1, rd_ptr_1;
     integer sent_1, received_1, error_1, check_1;
     reg done_1;
  
     // Monitor / scoreboard checker for instance 1
-    always @(posedge dst_clk_1) begin
-        if (global_rst_n && dst_valid_1) begin
-            received_1 = received_1 + 1;
-            if (rd_ptr_1 == wr_ptr_1) begin
+ always @(posedge dst_clk_1) begin           //Monitors destination transfers.
+  if (global_rst_n && dst_valid_1) begin       //Checks only when reset is inactive and destination valid is asserted.
+            received_1 = received_1 + 1;       //Counts the received transaction.
+   if (rd_ptr_1 == wr_ptr_1) begin     //Checks whether the expected-data queue is empty.
                 error_1 = error_1 + 1;
                 $display("[FAIL][%0t] INST1: spurious dst_valid, scoreboard empty", $time);
             end else begin
-                check_1 = check_1 + 1;
-                if (dst_data_1 !== exp_q_1[rd_ptr_1 % QUEUE_DEPTH]) begin
-                    error_1 = error_1 + 1;
+                check_1 = check_1 + 1;     //If the queue contains expected data, a comparison can be performed.
+             if (dst_data_1 !== exp_q_1[rd_ptr_1 % QUEUE_DEPTH]) begin   //Compares the destination data against the expected queue entry.
+                    error_1 = error_1 + 1;        //Increments the error count if data does not match.
                     $display("[FAIL][%0t] INST1: data mismatch. expected=%0h got=%0h",
                               $time, exp_q_1[rd_ptr_1 % QUEUE_DEPTH], dst_data_1);
                 end
-                rd_ptr_1 = rd_ptr_1 + 1;
+                rd_ptr_1 = rd_ptr_1 + 1;        //Moves to the next expected transaction.
             end
         end
     end
