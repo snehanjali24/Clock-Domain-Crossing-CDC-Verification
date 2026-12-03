@@ -34,7 +34,7 @@ module toggle_sync (
     sync_2ff #(
         .WIDTH       (1),
         .RESET_VALUE (0)
-    ) u_sync (
+    ) u_sync (                        //Connects the ports of the 2FF synchronizer to the corresponding signals.This is named port mapping.
         .clk      (dst_clk),
         .rst_n    (dst_rst_n),
         .async_in (src_toggle),
@@ -42,15 +42,15 @@ module toggle_sync (
     );
  
     // Edge detector: XOR of synchronized value with its own delayed copy
-    reg dst_toggle_sync_d;
+    reg dst_toggle_sync_d;          //Declares a register to store the previous synchronized toggle value.
  
     always @(posedge dst_clk or negedge dst_rst_n) begin
         if (!dst_rst_n)
-            dst_toggle_sync_d <= 1'b0;
+            dst_toggle_sync_d <= 1'b0;          //Resets the delayed toggle register to zero.
         else
-            dst_toggle_sync_d <= dst_toggle_sync;
-    end
+            dst_toggle_sync_d <= dst_toggle_sync;       //Stores the previous synchronized toggle value for comparison in the next cycle.
+    end  
  
-    assign dst_pulse = dst_toggle_sync ^ dst_toggle_sync_d;
+    assign dst_pulse = dst_toggle_sync ^ dst_toggle_sync_d;       //The XOR operator detects a difference between the current and previous synchronized values.
  
 endmodule
