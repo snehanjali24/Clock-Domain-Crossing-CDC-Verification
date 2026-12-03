@@ -44,6 +44,7 @@ module tb_pulse_sync;
     );
  
     // Clock generators (variable period)
+ //Two independent initial blocks create the source and destination clocks using variable half-period delays.
     initial begin
         src_clk = 0;
         forever #(src_period/2) src_clk = ~src_clk;
@@ -59,13 +60,13 @@ module tb_pulse_sync;
     reg dst_pulse_d;
     always @(posedge dst_clk or negedge dst_rst_n) begin
         if (!dst_rst_n) begin
-            dst_pulse_d <= 1'b0;
+            dst_pulse_d <= 1'b0;     //Resets the previous pulse register.
         end else begin
-            dst_pulse_d <= dst_pulse;
+            dst_pulse_d <= dst_pulse;      //Stores the current pulse for comparison in the next cycle.
             if (dst_pulse) begin
-                received_count = received_count + 1;
-                if (dst_pulse_d) begin
-                    error_count = error_count + 1;
+                received_count = received_count + 1;       //Counts received pulses.
+             if (dst_pulse_d) begin     //If the previous cycle's pulse was also high, the checker detects consecutive asserted cycles.
+                    error_count = error_count + 1;       //Records a pulse-width failure.
                     $display("[%0t] ERROR: dst_pulse asserted for >1 cycle", $time);
                 end
             end
@@ -75,24 +76,24 @@ module tb_pulse_sync;
     // ---------------------------------------------------------------
     // Reset behavior check
     // ---------------------------------------------------------------
-    task apply_reset;
-        begin
+    task apply_reset;  Defines reusable reset stimulus.
+        begin    //Asserts both resets and disables source stimulus.
             src_rst_n = 1'b0;
             dst_rst_n = 1'b0;
             src_pulse = 1'b0;
             repeat (3) @(posedge src_clk);
             #1;
-            if (src_busy !== 1'b0) begin
+         if (src_busy !== 1'b0) begin    //Checks that the source is not busy after reset.
                 error_count = error_count + 1;
                 $display("[%0t] ERROR: src_busy not 0 after reset", $time);
             end
             repeat (3) @(posedge dst_clk);
             #1;
-            if (dst_pulse !== 1'b0) begin
+         if (dst_pulse !== 1'b0) begin    //Checks that no output pulse appears during reset.
                 error_count = error_count + 1;
                 $display("[%0t] ERROR: dst_pulse not 0 after reset", $time);
             end
-            src_rst_n = 1'b1;
+            src_rst_n = 1'b1;     //Releases both resets.
             dst_rst_n = 1'b1;
             repeat (2) @(posedge src_clk);
             $display("[%0t] INFO : Reset check PASSED", $time);
@@ -102,13 +103,13 @@ module tb_pulse_sync;
     // ---------------------------------------------------------------
     // Send a single clean pulse, respecting busy (normal-use pattern)
     // ---------------------------------------------------------------
-    task send_one_pulse;
+    task send_one_pulse;   //Reusable task to send one event.
         begin
             @(posedge src_clk);
-            while (src_busy) @(posedge src_clk);
-            src_pulse = 1'b1;
+         while (src_busy) @(posedge src_clk);    //Waits until the previous event has completed.
+            src_pulse = 1'b1;   //Generates and counts one source request.
             sent_count = sent_count + 1;
-            @(posedge src_clk);
+         @(posedge src_clk);     //Deasserts the source pulse on the next source clock edge.
             src_pulse = 1'b0;
         end
     endtask
@@ -116,14 +117,14 @@ module tb_pulse_sync;
     // ---------------------------------------------------------------
     // Randomized burst: send N pulses back-to-back as fast as busy allows
     // ---------------------------------------------------------------
-    task random_burst (input integer n);
+ task random_burst (input integer n);    //Sends a specified number of events.
         integer idle;
         begin
-            for (i = 0; i < n; i = i + 1) begin
-                send_one_pulse;
-                idle = $random % 4; // 0-3 idle cycles between pulses
-                if (idle < 0) idle = -idle;
-                repeat (idle) @(posedge src_clk);
+         for (i = 0; i < n; i = i + 1) begin      //Repeats the send operation N times.
+                send_one_pulse;        //Sends one valid event.
+                idle = $random % 4; // 0-3 idle cycles between pulses Generates a random idle gap.
+          if (idle < 0) idle = -idle;           //Ensures a nonnegative delay.
+          repeat (idle) @(posedge src_clk);       //Waits the selected number of source clock cycles.
             end
         end
     endtask
@@ -132,48 +133,47 @@ module tb_pulse_sync;
     // Hammer test: hold src_pulse HIGH for many cycles, ignoring busy,
     // to prove the DUT itself only accepts exactly one toggle event.
     // ---------------------------------------------------------------
-    task hammer_test (input integer hold_cycles);
-        begin
+ task hammer_test (input integer hold_cycles);       //Creates a sustained source pulse condition.
+        begin       //Starts one source request.
             @(posedge src_clk);
             src_pulse = 1'b1;
             sent_count = sent_count + 1;  // exactly ONE pulse must be accepted
-            repeat (hold_cycles) begin
-                @(posedge src_clk);
+         repeat (hold_cycles) begin         //Keeps monitoring for the specified number of cycles.
+          @(posedge src_clk);       //Waits for a source clock edge and allows sequential updates to settle.
                 #1;
-                if (!src_busy && (hold_cycles > 4)) begin
+          if (!src_busy && (hold_cycles > 4)) begin   //If busy has cleared while the input is still high, the source could accept another transaction.
                     // once busy drops mid-hold, the still-high src_pulse could
                     // legally start a second accepted pulse -- to keep this a
                     // clean single-pulse check we drop src_pulse the moment
                     // busy clears.
-                    src_pulse = 1'b0;
+                    src_pulse = 1'b0;        //Deasserts the pulse to avoid unintentionally creating a second request.
                 end
             end
-            src_pulse = 1'b0;
-            @(posedge src_clk);
+            src_pulse = 1'b0;       //Finally, the task deasserts the pulse and waits another source clock edge
         end
     endtask
  
     // ---------------------------------------------------------------
     // Explicit busy-gating check: request while busy, confirm ignored
     // ---------------------------------------------------------------
-    task busy_gating_check;
+    task busy_gating_check;       //Tests whether the design rejects a request while busy.
         begin
             @(posedge src_clk);
-            while (src_busy) @(posedge src_clk);
-            src_pulse = 1'b1;
+         while (src_busy) @(posedge src_clk);    //Waits until the source becomes ready.
+            src_pulse = 1'b1;        //Starts a valid request.
             sent_count = sent_count + 1;
-            @(posedge src_clk);
-            #1;
-            if (!src_busy) begin
+            @(posedge src_clk);      
+            #1;       //Allows the source control logic to update.
+         if (!src_busy) begin        //Checks that busy became asserted.
                 error_count = error_count + 1;
                 $display("[%0t] ERROR: src_busy did not assert after accepted pulse", $time);
             end
-            src_pulse = 1'b1; // try to send again immediately while busy - must be ignored
-            @(posedge src_clk);
+            src_pulse = 1'b1; //Attempts to issue another request while the first is still in progress.
+         @(posedge src_clk);      //Waits for the next source clock and removes the invalid request.
             #1;
             src_pulse = 1'b0;
             // wait for round trip to complete
-            while (src_busy) @(posedge src_clk);
+         while (src_busy) @(posedge src_clk);        //Waits until the legitimate transaction completes.
             $display("[%0t] INFO : Busy-gating check PASSED", $time);
         end
     endtask
@@ -213,7 +213,7 @@ module tb_pulse_sync;
         hammer_test(20);
  
         // Allow final in-flight pulse to complete
-        repeat (20) @(posedge dst_clk);
+     repeat (20) @(posedge dst_clk);   //Allows pending events to complete.
  
         // ---------------------------------------------------------------
         // Final PASS/FAIL summary
