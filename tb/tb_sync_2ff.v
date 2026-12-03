@@ -45,7 +45,7 @@ module tb_sync_2ff;
     // hist[1] = value sampled 1 dst_clk edge ago
     // Expected sync_out (after the flop updates) = hist[1] value from
     // the PREVIOUS edge, i.e. the value that was in async_in two edges back.
-    reg hist0;
+    reg hist0;   //Stores the expected first-stage value in the reference model.
  
     // -------------------------------------------------------------------
     // DUT instantiation
@@ -66,12 +66,12 @@ module tb_sync_2ff;
     // -------------------------------------------------------------------
     initial begin
         src_clk = 0;
-        forever #(src_period/2) src_clk = ~src_clk;
+     forever #(src_period/2) src_clk = ~src_clk;    //The delay is half the clock period.sq
     end
  
     initial begin
         dst_clk = 0;
-        forever #(dst_period/2) dst_clk = ~dst_clk;
+     forever #(dst_period/2) dst_clk = ~dst_clk;  //The important difference is that the two clocks have independent periods.
     end
  
     // -------------------------------------------------------------------
@@ -79,14 +79,14 @@ module tb_sync_2ff;
     // completely asynchronous with respect to dst_clk. Uses $random so
     // change points are unpredictable relative to the destination clock.
     // -------------------------------------------------------------------
-    reg gen_enable;
+    reg gen_enable;    //Enables or disables random data generation.
     initial begin
         src_data   = 1'b0;
         gen_enable = 1'b0;
     end
  
     always @(posedge src_clk) begin
-        if (gen_enable) begin
+     if (gen_enable) begin        //Generates data only when enabled.
             if (($random % 3) == 0)          // ~33% chance to change each src edge
                 src_data <= ~src_data;
         end
@@ -98,18 +98,18 @@ module tb_sync_2ff;
     // so the DUT's actual latency (exactly 2 dst_clk edges from the value
     // present at the input to it appearing at the output) can be checked.
     // -------------------------------------------------------------------
-    reg expected_sync_out;
+    reg expected_sync_out;    //Expected DUT output.
     reg [1:0] valid_shift; // tracks how many valid samples we have post-reset
  
     always @(posedge dst_clk or negedge dst_rst_n) begin
         if (!dst_rst_n) begin
-            hist0             <= 1'b0;
-            expected_sync_out <= 1'b0;
-            valid_shift       <= 2'b00;
+            hist0             <= 1'b0;         //First-stage reference value becomes zero.
+            expected_sync_out <= 1'b0;         //Expected output becomes zero.
+            valid_shift       <= 2'b00;         //Validity tracking is cleared.
         end else begin
             hist0             <= src_data;       // mirrors DUT stage-1 (sync_ff1)
             expected_sync_out <= hist0;           // mirrors DUT stage-2 (sync_out)
-            valid_shift       <= {valid_shift[0], 1'b1};
+         valid_shift       <= {valid_shift[0], 1'b1};      //Shifts in a one every destination clock cycle.
         end
     end
  
@@ -118,11 +118,11 @@ module tb_sync_2ff;
     // dst_clk edge has fully settled (small delta delay).
     // -------------------------------------------------------------------
     always @(posedge dst_clk) begin
-        #1; // allow all nonblocking updates (DUT + model) to settle
+        #1;           // allow all nonblocking updates (DUT + model) to settle
         if (dst_rst_n && valid_shift[1]) begin
-            check_count = check_count + 1;
-            if (sync_out !== expected_sync_out) begin
-                error_count = error_count + 1;
+            check_count = check_count + 1;     //Increments the comparison count.
+         if (sync_out !== expected_sync_out) begin      //Compares the actual and expected values using case inequality.
+                error_count = error_count + 1;       //Increments the error counter if the comparison fails.
                 $display("[%0t] ERROR: sync_out=%b expected=%b (src_data=%b)",
                           $time, sync_out, expected_sync_out, src_data);
             end
@@ -132,19 +132,19 @@ module tb_sync_2ff;
     // -------------------------------------------------------------------
     // Reset behavior checker (separate, explicit check)
     // -------------------------------------------------------------------
-    task apply_reset;
+    task apply_reset;     //Defines a reusable reset procedure.
         begin
-            dst_rst_n  = 1'b0;
+            dst_rst_n  = 1'b0;       //Asserts reset and stops source stimulus.
             gen_enable = 1'b0;
-            repeat (3) @(posedge dst_clk);
+         repeat (3) @(posedge dst_clk);       //Waits for three destination clock edges
             #1;
-            if (sync_out !== 1'b0) begin
+         if (sync_out !== 1'b0) begin          //Checks whether the output is zero during reset.
                 error_count = error_count + 1;
                 $display("[%0t] ERROR: sync_out not 0 during reset (=%b)", $time, sync_out);
             end else begin
                 $display("[%0t] INFO : Reset check PASSED (sync_out held at 0)", $time);
             end
-            repeat (2) @(posedge dst_clk);
+         repeat (2) @(posedge dst_clk);     //Waits two more destination clock edges and releases reset.
             dst_rst_n = 1'b1;
         end
     endtask
@@ -153,6 +153,8 @@ module tb_sync_2ff;
     // Main test sequence
     // -------------------------------------------------------------------
     initial begin
+
+     //Initializes the counters and asserts reset.
         error_count = 0;
         check_count = 0;
         dst_rst_n   = 1'b0;
