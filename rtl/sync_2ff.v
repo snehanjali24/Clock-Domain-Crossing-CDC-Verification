@@ -57,12 +57,14 @@ module sync_2ff #(
 );
  
     // Stage 1 flop: catches the asynchronous input, may go metastable.
-    reg [WIDTH-1:0] sync_ff1;
+ reg [WIDTH-1:0] sync_ff1;            //Declares the first-stage synchronizer register.
  
     always @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            sync_ff1 <= {WIDTH{RESET_VALUE[0]}};
-            sync_out <= {WIDTH{RESET_VALUE[0]}};
+     if (!rst_n) begin      //Checks whether reset is active.
+      sync_ff1 <= {WIDTH{RESET_VALUE[0]}};         //Resets the first-stage register.
+      sync_out <= {WIDTH{RESET_VALUE[0]}};        //Resets the second-stage register to the same value.
+      //This ensures both synchronizer stages start from a known state.
+      
         end else begin
             sync_ff1 <= async_in;   // Stage 1: capture (may go metastable)
             sync_out <= sync_ff1;   // Stage 2: resolve  (stable output)
