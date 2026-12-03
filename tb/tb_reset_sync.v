@@ -27,10 +27,10 @@ module tb_reset_sync;
     //-------------------------------------------------------------------
     // Test control parameters
     //-------------------------------------------------------------------
-    parameter NUM_RANDOM_TESTS = 60;
-    parameter GLOBAL_TIMEOUT   = 50000; // ns
+    parameter NUM_RANDOM_TESTS = 60;     //The testbench performs 60 randomized reset assertion/deassertion cycles.
+    parameter GLOBAL_TIMEOUT   = 50000; // Maximum simulation duration is 50,000 ns.
  
-    // Clock periods (ns) - deliberately non-integer-multiple ratios
+    //Defines four independent destination clock periods.
     parameter PERIOD_A = 10; // 100 MHz, SYNC_STAGES = 2 (baseline)
     parameter PERIOD_B = 7;  // ~142 MHz, SYNC_STAGES = 3
     parameter PERIOD_C = 33; // ~30 MHz,  SYNC_STAGES = 2 (slow clock)
@@ -39,37 +39,41 @@ module tb_reset_sync;
     //-------------------------------------------------------------------
     // DUT interconnect
     //-------------------------------------------------------------------
-    reg  async_rst_n;
-    reg  clkA, clkB, clkC, clkD;
-    wire sync_rst_nA, sync_rst_nB, sync_rst_nC, sync_rst_nD;
+    reg  async_rst_n;      //Common asynchronous reset input.
+    reg  clkA, clkB, clkC, clkD;     //Four destination clocks.
+    wire sync_rst_nA, sync_rst_nB, sync_rst_nC, sync_rst_nD;    //Four synchronized reset outputs.
  
     //-------------------------------------------------------------------
     // Scoreboard
     //-------------------------------------------------------------------
-    integer error_count;
-    integer check_count;
+    integer error_count;     //Counts failed checks.
+    integer check_count;     //Counts total checks.
  
     //-------------------------------------------------------------------
     // DUT instances
     //-------------------------------------------------------------------
-    reset_sync #(.SYNC_STAGES(2)) dutA (
+ //Creates the first reset synchronizer with two stages. 
+ reset_sync #(.SYNC_STAGES(2)) dutA (
         .clk         (clkA),
         .async_rst_n (async_rst_n),
         .sync_rst_n  (sync_rst_nA)
     );
- 
+
+ //Creates a three-stage synchronizer.
     reset_sync #(.SYNC_STAGES(3)) dutB (
         .clk         (clkB),
         .async_rst_n (async_rst_n),
         .sync_rst_n  (sync_rst_nB)
     );
- 
+
+ //Creates another two-stage synchronizer with a different clock frequency.
     reset_sync #(.SYNC_STAGES(2)) dutC (
         .clk         (clkC),
         .async_rst_n (async_rst_n),
         .sync_rst_n  (sync_rst_nC)
     );
- 
+
+ //Creates a four-stage synchronizer.
     reset_sync #(.SYNC_STAGES(4)) dutD (
         .clk         (clkD),
         .async_rst_n (async_rst_n),
@@ -79,7 +83,9 @@ module tb_reset_sync;
     //-------------------------------------------------------------------
     // Clock generation
     //-------------------------------------------------------------------
-    initial clkA = 1'b0;
+   
+ //Initializes the clock.Generates a continuous square wave.Uses half the clock period for each transition.
+    initial clkA = 1'b0;      
     always #(PERIOD_A/2.0) clkA = ~clkA;
  
     initial clkB = 1'b0;
@@ -94,13 +100,13 @@ module tb_reset_sync;
     //-------------------------------------------------------------------
     // Helper function: bounded non-negative pseudo-random delay
     //-------------------------------------------------------------------
-    function integer rand_range;
-        input integer max_val;
-        integer r;
+    function integer rand_range;      //Defines a reusable function returning an integer.
+        input integer max_val;         //Accepts the maximum random range.
+        integer r;                 //Declares a temporary variable.
         begin
-            r = $random % (max_val + 1);
-            if (r < 0) r = -r;
-            rand_range = r;
+         r = $random % (max_val + 1);       //Generates a bounded random number.
+         if (r < 0) r = -r;               //Converts negative results to positive values.
+            rand_range = r;             //Returns the result.
         end
     endfunction
  
@@ -110,31 +116,34 @@ module tb_reset_sync;
     always @(negedge async_rst_n) begin
         #1;
         check_count = check_count + 1;
+
+     //Checks whether the synchronized reset output is zero.This verifies asynchronous assertion.
         if (sync_rst_nA !== 1'b0) begin
             error_count = error_count + 1;
             $display("[FAIL][%0t] Domain A: sync_rst_n did not assert immediately", $time);
         end
     end
  
-    always @(posedge async_rst_n) begin
-        fork
+ always @(posedge async_rst_n) begin         //Triggers whenever reset is released.
+        fork                       //Starts two parallel processes.
             begin : main_check_A
                 integer i;
+//Waits for two positive edges of clock A.This is the expected deassertion latency for two synchronizer stages.
                 for (i = 1; i <= 2; i = i + 1)
                     @(posedge clkA);
                 #1;
                 check_count = check_count + 1;
-                if (sync_rst_nA !== 1'b1) begin
+             if (sync_rst_nA !== 1'b1) begin         //Checks whether the output has become inactive.
                     error_count = error_count + 1;
                     $display("[FAIL][%0t] Domain A: sync_rst_n did not deassert on expected edge", $time);
                 end
                 disable watch_reassert_A;
             end
-            begin : watch_reassert_A
-                @(negedge async_rst_n);
+            begin : watch_reassert_A            //Watches for a new reset assertion.
+             @(negedge async_rst_n);           //If reset is reasserted before the deassertion check finishes, the old check is cancelled.
                 disable main_check_A;
             end
-        join
+        join             //Waits for the parallel forked processes to complete.
     end
  
     //=====================================================================
@@ -240,7 +249,7 @@ module tb_reset_sync;
     // Global timeout watchdog
     //-------------------------------------------------------------------
     initial begin
-        #GLOBAL_TIMEOUT;
+        #GLOBAL_TIMEOUT;          //Waits until the timeout limit.
         $display("[FAIL] TIMEOUT: simulation did not complete in time");
         $display("=====================================================");
         $display(" RESULT: FAIL (TIMEOUT)");
@@ -251,9 +260,10 @@ module tb_reset_sync;
     //-------------------------------------------------------------------
     // Main stimulus
     //-------------------------------------------------------------------
-    integer test_idx;
-    integer delay_val, width_val;
- 
+    integer test_idx;           //Loop counter.
+    integer delay_val, width_val;          //Time before the next reset assertion,Reset pulse width.
+
+ //Initializes counters.
     initial begin
         error_count = 0;
         check_count = 0;
@@ -265,6 +275,8 @@ module tb_reset_sync;
         // ---------------------------------------------------------------
         // Phase 0: Power-on reset hold
         // ---------------------------------------------------------------
+
+     //Asserts reset initially for 97 ns, then releases it.The additional delay allows the four domains to complete reset deassertion.
         async_rst_n = 1'b0;
         #97; // hold well past all domains' clock periods
         async_rst_n = 1'b1;
@@ -273,14 +285,14 @@ module tb_reset_sync;
         // ---------------------------------------------------------------
         // Phase 1: Randomized assert/deassert traffic across all domains
         // ---------------------------------------------------------------
-        for (test_idx = 0; test_idx < NUM_RANDOM_TESTS; test_idx = test_idx + 1) begin
-            delay_val = rand_range(80) + 5;   // stable (deasserted) period
-            #delay_val;
+     for (test_idx = 0; test_idx < NUM_RANDOM_TESTS; test_idx = test_idx + 1) begin           //Runs 60 randomized reset cycles
+            delay_val = rand_range(80) + 5;   // Waits a random stable period between 5 and 85 ns.
+            #delay_val;        //Asserts reset.
  
             async_rst_n = 1'b0;
-            width_val = rand_range(40) + 2;   // reset assertion width
+            width_val = rand_range(40) + 2;   // Keeps reset asserted for a random duration between 2 and 42 ns.
             #width_val;
-            async_rst_n = 1'b1;
+            async_rst_n = 1'b1;         //Releases reset.
         end
  
         #200;
@@ -289,10 +301,10 @@ module tb_reset_sync;
         // Phase 2: Sub-clock-period glitch pulses (tests async assert path
         // with pulses shorter than the fastest destination clock period)
         // ---------------------------------------------------------------
-        for (test_idx = 0; test_idx < 10; test_idx = test_idx + 1) begin
-            #(rand_range(15) + 5);
+     for (test_idx = 0; test_idx < 10; test_idx = test_idx + 1) begin        //Generates ten short reset pulses.
+      #(rand_range(15) + 5);           //Waits a random interval.
             async_rst_n = 1'b0;
-            #1; // 1ns glitch, shorter than PERIOD_D (3ns)
+            #1; // Generates a one-nanosecond reset pulse.The shortest clock period is 3 ns, so this tests an assertion shorter than one complete destination clock period.
             async_rst_n = 1'b1;
         end
  
@@ -302,7 +314,7 @@ module tb_reset_sync;
         // Phase 3: Rapid back-to-back reassertion bursts (stress test for
         // the deassert-checker's abort/restart logic)
         // ---------------------------------------------------------------
-        for (test_idx = 0; test_idx < 8; test_idx = test_idx + 1) begin
+     for (test_idx = 0; test_idx < 8; test_idx = test_idx + 1) begin        //Performs eight rapid reset bursts.Asserts, releases, reasserts and releases reset.
             async_rst_n = 1'b0;
             #2;
             async_rst_n = 1'b1;
@@ -318,6 +330,7 @@ module tb_reset_sync;
         // ---------------------------------------------------------------
         // Phase 4: Final clean reset/release, then settle
         // ---------------------------------------------------------------
+     //Applies one final reset pulse.
         async_rst_n = 1'b0;
         #100;
         async_rst_n = 1'b1;
